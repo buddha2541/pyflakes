@@ -532,6 +532,8 @@ class ClassScope(Scope):
         super().__init__()
         # {name: node}
         self.indirect_assignments = {}
+        self.loaded_names = set()
+        self.deleted_names = set()
 
 
 class FunctionScope(Scope):
@@ -550,6 +552,8 @@ class FunctionScope(Scope):
         super().__init__()
         # {name: node}
         self.indirect_assignments = {}
+        self.loaded_names = set()
+        self.deleted_names = set()
 
     def unused_assignments(self):
         """
@@ -1022,6 +1026,8 @@ class Checker:
         name = getNodeName(node)
         if not name:
             return
+        if isinstance(self.scope, (ClassScope, FunctionScope)):
+            self.scope.loaded_names.add(name)
 
         # only the following can access class scoped variables (since classes
         # aren't really a scope)
@@ -1156,7 +1162,9 @@ class Checker:
         self.addBinding(node, binding)
 
     def handleNodeDelete(self, node):
-
+        if isinstance(self.scope, (ClassScope, FunctionScope)):
+            self.scope.deleted_names.add(node.id)
+        
         def on_conditional_branch():
             """
             Return `True` if node is part of a conditional body.
@@ -1860,14 +1868,72 @@ class Checker:
         """
         Keep track of globals declarations.
         """
+        is_global = isinstance(node, ast.Global)
+        kind = 'global' if is_global else 'nonlocal'
         global_scope_index = 1 if self._in_doctest() else 0
         global_scope = self.scopeStack[global_scope_index]
+
+        if not is_global and self.scope is global_scope:
+            self.report(messages.NonlocalAtModuleLevel, node)
+            return
 
         # Ignore 'global' statement in global scope.
         if self.scope is not global_scope:
 
             # One 'global' statement can bind multiple (comma-delimited) names.
             for node_name in node.names:
+                has_error = False
+                if isinstance(self.scope, (ClassScope, FunctionScope)):
+                    existing = self.scope.get(node_name)
+                    if isinstance(existing, Argument):
+                        self.report(
+                            messages.GlobalOrNonlocalParameter,
+                            node, node_name, kind,
+                        )
+                        has_error = True
+                    elif (
+                        existing is not None and
+                        not isinstance(
+                            existing.source, (ast.Global, ast.Nonlocal),
+                        )
+                    ) or node_name in self.scope.deleted_names:
+                        self.report(
+                            messages.AssignedBeforeGlobalOrNonlocal,
+                            node, node_name, kind,
+                        )
+                        has_error = True
+                    elif node_name in self.scope.loaded_names:
+                        self.report(
+                            messages.UsedBeforeGlobalOrNonlocal,
+                            node, node_name, kind,
+                        )
+                        has_error = True
+
+        if not is_global and not has_error:
+            if not any(
+                isinstance(scope, FunctionScope) and
+                node_name in scope and
+                not isinstance(scope[node_name].source, ast.Global)
+                for scope in self.scopeStack[global_scope_index + 1:-1]
+            ):
+                self.report(
+                    messages.NonlocalWithoutBinding,
+                    node, node_name,
+                )
+                has_error = True
+
+        if has_error:
+            if (
+                not is_global and
+                isinstance(self.scope, FunctionScope) and
+                not isinstance(
+                    self.scope.get(node_name), Argument,
+                )
+            ):
+                node_value = Assignment(node_name, node)
+                node_value.used = (self.scope, node)
+                self.scope[node_name] = node_value
+            continue
                 node_value = Assignment(node_name, node)
 
                 # Remove UndefinedName messages already reported for this name.
