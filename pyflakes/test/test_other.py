@@ -1275,11 +1275,74 @@ class TestUnusedAssignment(TestCase):
         acceptable. Do not mistake it for an unused local variable.
         """
         self.flakes('''
-        b = b'0'
-        def a():
-            nonlocal b
-            b = b'1'
-        ''')
+def outer():
+    b = b'0'
+    def a():
+        nonlocal b
+        b = b'1'
+    return a
+
+''')
+        def test_global_and_nonlocal_syntax_errors(self):
+            self.flakes('''
+            def test(x):
+                global x
+                        ''', m.GlobalOrNonlocalParameter)
+            self.flakes('''
+            def test(x):
+                nonlocal x
+                        ''', m.GlobalOrNonlocalParameter)
+            self.flakes('''
+            def test():
+                a = 2
+                    nonlocal a
+                            ''', m.AssignedBeforeGlobalOrNonlocal)
+            self.flakes('''
+            def test():
+                a = 2
+                    global a
+                            ''', m.AssignedBeforeGlobalOrNonlocal, m.UnusedVariable)
+            self.flakes('''
+            def test():
+                print(a)
+                    global a
+                            ''', m.UndefinedName, m.UsedBeforeGlobalOrNonlocal)
+            self.flakes('''
+            nonlocal a
+                    ''', m.NonlocalAtModuleLevel)
+            self.flakes('''
+            def test():
+                global a
+                    global a
+                        a = 1
+                                ''')
+            self.flakes('''
+            def test():
+                global a
+                    a = 1
+                        global a
+                                ''', m.AssignedBeforeGlobalOrNonlocal)
+            self.flakes('''
+            def test():
+                del a
+                    global a
+                            ''', m.UndefinedName, m.AssignedBeforeGlobalOrNonlocal)
+            self.flakes('''
+            def outer():
+                def inner():
+                        nonlocal x
+                                x = 2
+                                    x = 1
+                                        return inner
+                                                ''')
+            self.flakes('''
+            class C:
+                x = 1
+
+                    def method(self):
+                            nonlocal x
+                                    x = 2
+                                            ''', m.NonlocalWithoutBinding)
 
     def test_assignToMember(self):
         """
