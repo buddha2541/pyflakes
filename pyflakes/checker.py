@@ -534,6 +534,7 @@ class ClassScope(Scope):
         self.indirect_assignments = {}
         self.loaded_names = set()
         self.deleted_names = set()
+        self.assigned_names = set()
 
 
 class FunctionScope(Scope):
@@ -554,6 +555,7 @@ class FunctionScope(Scope):
         self.indirect_assignments = {}
         self.loaded_names = set()
         self.deleted_names = set()
+        self.assigned_names = set()
 
     def unused_assignments(self):
         """
@@ -1123,6 +1125,8 @@ class Checker:
         name = getNodeName(node)
         if not name:
             return
+        if isinstance(self.scope, (ClassScope, FunctionScope)):
+            self.scope.assigned_names.add(name)
         # if the name hasn't already been defined in the current scope
         if isinstance(self.scope, FunctionScope) and name not in self.scope:
             # for each function or module scope above us
@@ -1896,7 +1900,9 @@ class Checker:
                         not isinstance(
                             existing.source, (ast.Global, ast.Nonlocal),
                         )
-                    ) or node_name in self.scope.deleted_names:
+                    ) or node_name in self.scope.deleted_names or (
+                        node_name in self.scope.assigned_names
+                    ):
                         self.report(
                             messages.AssignedBeforeGlobalOrNonlocal,
                             node, node_name, kind,
