@@ -176,6 +176,42 @@ class UnusedIndirectAssignment(Message):
         self.message_args = (type(loc).__name__.lower(), name)
 
 
+class GlobalOrNonlocalParameter(Message):
+    message = 'name %r is parameter and %s'
+
+def __init__(self, filename, loc, name, kind):
+    Message.__init__(self, filename, loc)
+    self.message_args = (name, kind)
+
+
+class AssignedBeforeGlobalOrNonlocal(Message):
+    message = 'name %r is assigned to before %s declaration'
+
+def __init__(self, filename, loc, name, kind):
+    Message.__init__(self, filename, loc)
+    self.message_args = (name, kind)
+
+
+class UsedBeforeGlobalOrNonlocal(Message):
+    message = 'name %r is used prior to %s declaration'
+
+def __init__(self, filename, loc, name, kind):
+    Message.__init__(self, filename, loc)
+    self.message_args = (name, kind)
+
+
+class NonlocalAtModuleLevel(Message):
+    message = 'nonlocal declaration not allowed at module level'
+
+
+class NonlocalWithoutBinding(Message):
+    message = 'no binding for nonlocal %r found'
+
+def __init__(self, filename, loc, name):
+    Message.__init__(self, filename, loc)
+    self.message_args = (name,)
+
+
 class ReturnOutsideFunction(Message):
     """
     Indicates a return statement outside of a function/method.
